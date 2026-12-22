@@ -12,6 +12,10 @@ target_include_directories(dingqi_grbl PUBLIC
 target_compile_features(dingqi_grbl PUBLIC cxx_std_17)
 target_compile_options(dingqi_grbl PRIVATE -Wall -Wextra -Wpedantic)
 
+add_executable(dingqi-identify examples/identify.cpp)
+target_link_libraries(dingqi-identify PRIVATE dingqi_grbl)
+target_compile_options(dingqi-identify PRIVATE -Wall -Wextra -Wpedantic)
+
 include(CTest)
 if(BUILD_TESTING)
   find_package(Threads REQUIRED)

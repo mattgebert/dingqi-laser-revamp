@@ -1,0 +1,28 @@
+name: C++ checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install analysis tools
+        run: sudo apt-get update && sudo apt-get install -y clang-format-18 clang-tidy-18 doxygen
+      - name: Check formatting
+        run: clang-format-18 --dry-run --Werror include/dingqi/grbl.hpp host/grbl.cpp examples/identify.cpp tests/grbl_test.cpp
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Static analysis
+        run: clang-tidy-18 -p build --warnings-as-errors='*' host/grbl.cpp examples/identify.cpp tests/grbl_test.cpp
+      - name: API documentation
+        run: doxygen Doxyfile
