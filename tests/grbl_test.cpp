@@ -1,5 +1,7 @@
 #include "dingqi/grbl.hpp"
 
+#include <QCoreApplication>
+
 #include <chrono>
 #include <cstdlib>
 #include <exception>
@@ -8,6 +10,7 @@
 #include <poll.h>
 #include <stdexcept>
 #include <string>
+#include <termios.h>
 #include <thread>
 #include <unistd.h>
 
@@ -53,7 +56,8 @@ void reply(int fd, const std::string &data) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+  QCoreApplication application(argc, argv);
   try {
     const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
     check(master >= 0, "posix_openpt failed");
@@ -62,6 +66,14 @@ int main() {
     const char *path = ::ptsname(master);
     check(path != nullptr, "ptsname failed");
     dingqi::Grbl grbl(path);
+    termios settings{};
+    const int termios_result = ::tcgetattr(master, &settings);
+    check(
+        termios_result == 0 && ::cfgetispeed(&settings) == B115200 &&
+            ::cfgetospeed(&settings) == B115200 &&
+            (settings.c_cflag & CSIZE) == CS8 &&
+            (settings.c_cflag & (PARENB | CSTOPB | CRTSCTS)) == 0,
+        "serial device is not configured for 115200 8N1 without flow control");
     std::exception_ptr controller_error;
     std::thread controller([&] {
       try {

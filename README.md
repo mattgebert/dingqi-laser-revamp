@@ -1,10 +1,10 @@
 # Dingqi laser GRBL host
 
-A C++17 Linux serial host library for a Nano running **GRBL 1.1**, intended
-for a Rock 4 or other Linux computer. It sends one G-code or GRBL command at a
+A C++17 Linux and Windows serial host library for a Nano running **GRBL 1.1**,
+intended for a Rock 4 or other computer. It sends one G-code or GRBL command at a
 time and waits for its response; it does not flash firmware, generate G-code,
-provide a UI, or implement a job queue. The library uses POSIX serial APIs and
-has no third-party runtime dependencies. The Nano runs upstream GRBL; no
+provide a UI, or implement a job queue. It uses Qt 6 Core and SerialPort.
+The Nano runs upstream GRBL; no
 board-specific firmware or verified pin map is supplied here.
 
 ## Safety and board identification
@@ -37,7 +37,11 @@ settings only after the hardware is identified.
 
 ## Build and test
 
-Requires Linux, CMake 3.16+, and a C++17 compiler:
+Requires Linux or Windows, CMake 3.16+, Qt 6.4+ (Core and SerialPort), and a
+C++17 compiler. On Ubuntu install `qt6-base-dev` and `qt6-serialport-dev`.
+On Windows install a Qt 6 build matching your compiler and set
+`CMAKE_PREFIX_PATH` to its installation directory if CMake cannot find it.
+Qt has its own licensing and deployment requirements.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
@@ -45,15 +49,19 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The tests use a pseudo-terminal, not a physical engraver. To identify a
-connected controller with the laser disconnected:
+The serial tests use a Linux pseudo-terminal, not a physical engraver. Windows
+builds are checked in CI, but do not yet have a virtual COM-port test. To
+identify a connected controller with the laser disconnected:
 
 ```sh
 ./build/dingqi-identify /dev/ttyUSB0
 ```
 
-Use the correct `/dev/serial/by-id/...` or tty device and appropriate serial
-device permissions. Opening the serial port can itself reset a Nano via DTR:
+On Windows, build with `cmake --build build --config Release` and run
+`build\Release\dingqi-identify.exe COM3`, replacing `COM3` with the port shown
+in Device Manager. The Qt runtime DLLs must be available; use Qt's
+`windeployqt` for deployment. On Linux, use the correct `/dev/serial/by-id/...`
+or tty device and appropriate serial device permissions. Opening the serial port can itself reset a Nano via DTR:
 wait until its boot/reset has finished at the prompt. Confirming the prompt
 sends a GRBL soft reset and then `$I`. A reset interrupts motion and may lose
 position; re-home or otherwise establish position safely as required by the
@@ -63,7 +71,8 @@ machine. Never run multiple programs against the same serial device.
 
 Link the CMake target `dingqi_grbl` and include `<dingqi/grbl.hpp>`. An installed
 target export is also provided as `dingqi::dingqi_grbl` in
-`lib/cmake/dingqi/dingqiTargets.cmake`. See `examples/identify.cpp` for a
+`lib/cmake/dingqi/dingqiTargets.cmake`; consumers must find Qt6 Core and
+SerialPort before including that export. See `examples/identify.cpp` for a
 complete example. The key sequence is:
 
 1. Construct `dingqi::Grbl` with the device path; no commands are sent
@@ -87,11 +96,13 @@ attempted if the port works, but is not a safety interlock. Resolve the cause,
 then explicitly reset and safely re-establish position before continuing. Reset
 itself can fail; a session remains unsynchronized until a banner is received.
 Only one caller may use the port, and unsolicited controller resets must be
-treated as loss of machine position.
+treated as loss of machine position. Create a `QCoreApplication` (or
+`QApplication`) before using the library, and construct, use, and destroy each
+session in the same Qt-managed thread.
 
 ## Project layout
 
-- `include/dingqi/` and `host/`: documented public API and Linux host code.
+- `include/dingqi/` and `host/`: documented public API and cross-platform host code.
 - `examples/`: minimal host application.
 - `tests/`: simulated serial protocol tests.
 - Nano: use and configure upstream GRBL separately; board-specific changes

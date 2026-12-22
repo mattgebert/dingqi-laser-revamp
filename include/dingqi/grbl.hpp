@@ -21,7 +21,8 @@ struct Response {
 ///
 /// Call reset() after the controller has finished booting, before sending
 /// commands. Calls are not thread-safe. No motion, reset, or laser command is
-/// sent automatically.
+/// sent automatically. Create a QCoreApplication (or QApplication) before
+/// constructing a session, and use it only in its owning Qt-managed thread.
 class Grbl {
 public:
   /// Open a serial device at 115200 baud, 8N1, without flow control.

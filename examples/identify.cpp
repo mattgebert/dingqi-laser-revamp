@@ -1,12 +1,15 @@
 #include "dingqi/grbl.hpp"
 
+#include <QCoreApplication>
+
 #include <chrono>
 #include <exception>
 #include <iostream>
 
 int main(int argc, char **argv) {
+  QCoreApplication application(argc, argv);
   if (argc != 2) {
-    std::cerr << "Usage: dingqi-identify /dev/ttyUSB0\n";
+    std::cerr << "Usage: dingqi-identify /dev/ttyUSB0 (or COM3 on Windows)\n";
     return 2;
   }
   try {
