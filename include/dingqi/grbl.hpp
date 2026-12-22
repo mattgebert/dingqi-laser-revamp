@@ -1,9 +1,12 @@
 #pragma once
 
 #include <chrono>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
+
+class QSerialPort;
 
 namespace dingqi {
 
@@ -14,7 +17,7 @@ struct Response {
   std::vector<std::string> messages;
 };
 
-/// A single-owner, synchronous GRBL 1.1 serial session on Linux.
+/// A single-owner, synchronous GRBL 1.1 serial session on Linux or Windows.
 ///
 /// Call reset() after the controller has finished booting, before sending
 /// commands. Calls are not thread-safe. No motion, reset, or laser command is
@@ -49,7 +52,7 @@ public:
   void realtime(char command, std::chrono::milliseconds timeout);
 
 private:
-  int fd_ = -1;
+  std::unique_ptr<QSerialPort> port_;
   bool synchronized_ = false;
   std::string input_;
 

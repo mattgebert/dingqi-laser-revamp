@@ -1,51 +1,30 @@
 #include "dingqi/grbl.hpp"
 
+#include <QSerialPort>
+#include <QString>
+
 #include <algorithm>
-#include <cerrno>
 #include <climits>
-#include <fcntl.h>
-#include <poll.h>
 #include <stdexcept>
-#include <system_error>
-#include <termios.h>
-#include <unistd.h>
 
 namespace dingqi {
 namespace {
 
 using Clock = std::chrono::steady_clock;
 
-[[noreturn]] void fail(const char *operation) {
-  throw std::system_error(errno, std::generic_category(), operation);
+int remaining_ms(Clock::time_point deadline) {
+  const auto remaining = deadline - Clock::now();
+  if (remaining <= Clock::duration::zero()) {
+    throw std::runtime_error("serial timeout");
+  }
+  const auto ms =
+      std::chrono::ceil<std::chrono::milliseconds>(remaining).count();
+  return static_cast<int>(std::min<long long>(ms, INT_MAX));
 }
 
-void wait_for(int fd, short events, Clock::time_point deadline) {
-  for (;;) {
-    const auto remaining = deadline - Clock::now();
-    if (remaining <= Clock::duration::zero()) {
-      throw std::runtime_error("serial timeout");
-    }
-    const auto ms =
-        std::chrono::ceil<std::chrono::milliseconds>(remaining).count();
-    pollfd descriptor{fd, events, 0};
-    const int result = ::poll(
-        &descriptor, 1, static_cast<int>(std::min<long long>(ms, INT_MAX)));
-    if (result < 0 && errno == EINTR) {
-      continue;
-    }
-    if (result < 0) {
-      fail("poll");
-    }
-    if (result == 0) {
-      continue;
-    }
-    if ((descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
-      throw std::runtime_error("serial device disconnected");
-    }
-    if ((descriptor.revents & events) != 0) {
-      return;
-    }
-  }
+[[noreturn]] void fail(const QSerialPort &port, const char *operation) {
+  throw std::runtime_error(std::string(operation) + ": " +
+                           port.errorString().toStdString());
 }
 
 Clock::time_point deadline_after(std::chrono::milliseconds timeout) {
@@ -58,51 +37,34 @@ Clock::time_point deadline_after(std::chrono::milliseconds timeout) {
 
 } // namespace
 
-Grbl::Grbl(const std::string &device) {
-  fd_ = ::open(device.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-  if (fd_ < 0) {
-    fail("open serial device");
-  }
-  try {
-    termios options{};
-    if (::tcgetattr(fd_, &options) < 0) {
-      fail("tcgetattr");
-    }
-    ::cfmakeraw(&options);
-    options.c_cflag &= ~(CSIZE | CSTOPB | PARENB | CRTSCTS);
-    options.c_cflag |= CS8 | CLOCAL | CREAD;
-    if (::cfsetispeed(&options, B115200) < 0 ||
-        ::cfsetospeed(&options, B115200) < 0 ||
-        ::tcsetattr(fd_, TCSANOW, &options) < 0) {
-      fail("configure serial device");
-    }
-  } catch (...) {
-    ::close(fd_);
-    fd_ = -1;
-    throw;
+Grbl::Grbl(const std::string &device)
+    : port_(std::make_unique<QSerialPort>(QString::fromStdString(device))) {
+  if (!port_->setBaudRate(QSerialPort::Baud115200) ||
+      !port_->setDataBits(QSerialPort::Data8) ||
+      !port_->setParity(QSerialPort::NoParity) ||
+      !port_->setStopBits(QSerialPort::OneStop) ||
+      !port_->setFlowControl(QSerialPort::NoFlowControl) ||
+      !port_->open(QIODevice::ReadWrite)) {
+    fail(*port_, "open or configure serial device");
   }
 }
 
-Grbl::~Grbl() {
-  if (fd_ >= 0) {
-    ::close(fd_);
-  }
-}
+Grbl::~Grbl() = default;
 
 void Grbl::write_all(std::string_view data, Clock::time_point deadline) {
   while (!data.empty()) {
-    wait_for(fd_, POLLOUT, deadline);
-    const auto count = ::write(fd_, data.data(), data.size());
-    if (count < 0 && (errno == EINTR || errno == EAGAIN)) {
-      continue;
-    }
-    if (count < 0) {
-      fail("write serial device");
-    }
-    if (count == 0) {
-      throw std::runtime_error("serial write made no progress");
+    remaining_ms(deadline);
+    const auto count =
+        port_->write(data.data(), static_cast<qint64>(data.size()));
+    if (count <= 0) {
+      fail(*port_, "write serial device");
     }
     data.remove_prefix(static_cast<std::size_t>(count));
+  }
+  while (port_->bytesToWrite() > 0) {
+    if (!port_->waitForBytesWritten(remaining_ms(deadline))) {
+      fail(*port_, "write serial device");
+    }
   }
 }
 
@@ -124,19 +86,15 @@ std::string Grbl::read_line(Clock::time_point deadline) {
     if (input_.size() > max_line) {
       throw std::runtime_error("serial response too long");
     }
-    wait_for(fd_, POLLIN, deadline);
-    char buffer[256];
-    const auto count = ::read(fd_, buffer, sizeof(buffer));
-    if (count < 0 && (errno == EINTR || errno == EAGAIN)) {
-      continue;
+    if (port_->bytesAvailable() == 0 &&
+        !port_->waitForReadyRead(remaining_ms(deadline))) {
+      fail(*port_, "read serial device");
     }
-    if (count < 0) {
-      fail("read serial device");
+    const auto bytes = port_->read(256);
+    if (bytes.isEmpty()) {
+      fail(*port_, "read serial device");
     }
-    if (count == 0) {
-      throw std::runtime_error("serial device disconnected");
-    }
-    input_.append(buffer, static_cast<std::size_t>(count));
+    input_.append(bytes.constData(), static_cast<std::size_t>(bytes.size()));
   }
 }
 
@@ -144,8 +102,8 @@ void Grbl::reset(std::chrono::milliseconds timeout) {
   const auto deadline = deadline_after(timeout);
   synchronized_ = false;
   input_.clear();
-  if (::tcflush(fd_, TCIFLUSH) < 0) {
-    fail("flush serial input");
+  if (!port_->clear(QSerialPort::Input)) {
+    fail(*port_, "flush serial input");
   }
   const char reset_byte = '\x18';
   write_all(std::string_view(&reset_byte, 1), deadline);

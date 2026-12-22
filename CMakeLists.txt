@@ -1,27 +1,38 @@
 cmake_minimum_required(VERSION 3.16)
 project(dingqi_laser VERSION 0.1.0 LANGUAGES CXX)
 
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  message(FATAL_ERROR "The serial host library currently supports Linux only")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT WIN32)
+  message(FATAL_ERROR "The serial host library supports Linux and Windows")
 endif()
+
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core SerialPort Widgets)
+
+function(dingqi_warnings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+endfunction()
 
 add_library(dingqi_grbl host/grbl.cpp)
 target_include_directories(dingqi_grbl PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 target_compile_features(dingqi_grbl PUBLIC cxx_std_17)
-target_compile_options(dingqi_grbl PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(dingqi_grbl PRIVATE Qt6::Core Qt6::SerialPort)
+dingqi_warnings(dingqi_grbl)
 
 add_executable(dingqi-identify examples/identify.cpp)
 target_link_libraries(dingqi-identify PRIVATE dingqi_grbl)
-target_compile_options(dingqi-identify PRIVATE -Wall -Wextra -Wpedantic)
+dingqi_warnings(dingqi-identify)
 
 include(CTest)
-if(BUILD_TESTING)
+if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(Threads REQUIRED)
   add_executable(grbl_test tests/grbl_test.cpp)
   target_link_libraries(grbl_test PRIVATE dingqi_grbl Threads::Threads)
-  target_compile_options(grbl_test PRIVATE -Wall -Wextra -Wpedantic)
+  dingqi_warnings(grbl_test)
   add_test(NAME grbl_serial_protocol COMMAND grbl_test)
   set_tests_properties(grbl_serial_protocol PROPERTIES TIMEOUT 20)
 endif()
