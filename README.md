@@ -2,8 +2,9 @@
 
 A C++17 Linux and Windows serial host library for a Nano running **GRBL 1.1**,
 intended for a Rock 4 or other computer. It sends one G-code or GRBL command at a
-time and waits for its response; it does not flash firmware, generate G-code,
-provide a UI, or implement a job queue. It uses Qt 6 Core and SerialPort.
+time and waits for its response; it can also flash an explicitly supplied
+firmware image. It does not generate G-code, provide a UI, or implement a job
+queue. It uses Qt 6 Core and SerialPort.
 The Nano runs upstream GRBL; no
 board-specific firmware or verified pin map is supplied here.
 
@@ -35,6 +36,65 @@ laser PWM and enable signals, motor drivers, end stops and power. Test initially
 with the laser physically disconnected. Configure travel limits and laser
 settings only after the hardware is identified.
 
+`config/nano-pins.json` is a record of the **actual board wiring**, not a
+firmware configuration: all pin entries are unknown until measured. Record
+the Nano pin names for X step/direction/enable, Y1 step/direction/enable, and
+laser PWM/enable/direction where connected. Shared signals can have the same
+pin; use `null` for unknown or absent signals and record that distinction in
+the notes. Y1 here means the one fitted Y motor, not an assumption that the
+second Y connector is independent. Update `board_verified` only after verifying
+the whole mapping. The file is not read by the host or flashed to the Nano.
+It neither changes nor validates GRBL's pin mapping.
+
+For comparison only, upstream GRBL 1.1h's default ATmega328P build uses D2/D5
+for X step/direction, D3/D6 for Y step/direction, D8 for shared stepper
+disable, and D11 for spindle PWM. A separate enable is optional and its behavior
+depends on the compile-time settings. These are **firmware defaults, not a
+board pinout**; verify the exact build and electrical connections before use.
+See the upstream [CPU map](https://github.com/gnea/grbl/blob/v1.1h.20190825/grbl/cpu_map.h)
+and [configuration](https://github.com/gnea/grbl/blob/v1.1h.20190825/grbl/config.h).
+
+## Flash a configured GRBL image
+
+The host can flash an existing **Intel HEX** image to a classic ATmega328P Nano
+via a separately installed [AVRDUDE](https://avrdudes.github.io/avrdude/).
+It does not build, download, modify, or authenticate GRBL, and does not apply
+`nano-pins.json`. First build GRBL from a trusted source with settings matching
+the verified board; upstream documents [building GRBL](https://github.com/gnea/grbl/wiki/Compiling-Grbl)
+and [flashing it](https://github.com/gnea/grbl/wiki/Flashing-Grbl-to-an-Arduino).
+Review the exact image and settings yourself. GRBL `$` settings are stored
+separately in EEPROM and are not configured by this flashing option; review
+them after flashing. Do not assume EEPROM contents were preserved or reset.
+
+**Disconnect the laser physically**, close Candle and all other serial clients,
+and confirm the device, MCU and bootloader. Flashing overwrites the existing
+application; an interrupted or failed write can leave unusable firmware. The
+command requires `standard` (Arduino bootloader, 115200 baud) or `old` (57600)
+explicitly and does not automatically retry with another profile. These are
+bootloader upload speeds, not GRBL's normal serial speed. They do not cover
+every Nano variant or bootloader.
+
+```sh
+./build/dingqi-flash /dev/ttyUSB0 /path/to/configured-grbl.hex standard
+```
+
+On Windows use `build\Release\dingqi-flash.exe COM3 C:\path\configured-grbl.hex old`
+with your actual port and bootloader selection. Install AVRDUDE separately and
+put it on `PATH`, or pass the absolute path to the executable as a fourth
+argument. Type `FLASH` at the confirmation prompt to start. AVRDUDE's default
+device-signature check and flash readback verification remain enabled; no fuse
+or bootloader writes are requested. Never use an untrusted AVRDUDE executable.
+Use a real serial port with suitable permissions. Afterward, wait for the Nano
+to boot and identify GRBL, then review machine settings and test with the
+laser still disconnected. No hardware flashing is performed in the tests.
+
+The C++ API is `dingqi::flash_nano(FlashOptions)` in `<dingqi/flash.hpp>`. It
+is a synchronous, destructive operation, so applications must provide their
+own explicit confirmation and safety checks. Destroy any existing `Grbl` session
+for the port before calling it. It reports AVRDUDE output and nonzero exit
+status; timeouts and process errors throw. A successful flash is not proof of
+correct board wiring or a safe GRBL configuration.
+
 ## Build and test
 
 Requires Linux or Windows, CMake 3.16+, Qt 6.4+ (Core and SerialPort), and a
@@ -49,8 +109,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The serial tests use a Linux pseudo-terminal, not a physical engraver. Windows
-builds are checked in CI, but do not yet have a virtual COM-port test. To
+The serial tests use a Linux pseudo-terminal, not a physical engraver. The
+flashing tests use a mock AVRDUDE process on Linux and Windows. Windows builds
+are checked in CI, but do not yet have a virtual COM-port test. To
 identify a connected controller with the laser disconnected:
 
 ```sh
@@ -105,8 +166,8 @@ session in the same Qt-managed thread.
 - `include/dingqi/` and `host/`: documented public API and cross-platform host code.
 - `examples/`: minimal host application.
 - `tests/`: simulated serial protocol tests.
-- Nano: use and configure upstream GRBL separately; board-specific changes
-  should not be made until the hardware is verified.
+- `config/`: unverified Nano pin-mapping record; does not configure firmware.
+- Nano: build and configure upstream GRBL separately after hardware verification.
 
 CI builds and tests with CMake, checks formatting and static analysis with
 clang-format/clang-tidy, and builds API documentation with Doxygen.
