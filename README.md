@@ -110,3 +110,8 @@ session in the same Qt-managed thread.
 
 CI builds and tests with CMake, checks formatting and static analysis with
 clang-format/clang-tidy, and builds API documentation with Doxygen.
+
+## License
+
+This project is licensed under the GNU General Public License version 3.0
+only (GPL-3.0-only). See [LICENSE](LICENSE).
