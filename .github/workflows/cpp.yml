@@ -1,0 +1,48 @@
+name: C++ checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install analysis tools
+        run: sudo apt-get update && sudo apt-get install -y clang-format-18 clang-tidy-18 doxygen qt6-base-dev qt6-serialport-dev
+      - name: Check formatting
+        run: clang-format-18 --dry-run --Werror include/dingqi/*.hpp host/*.cpp examples/*.cpp app/*.hpp app/*.cpp tests/*.cpp
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Static analysis
+        run: clang-tidy-18 -p build --warnings-as-errors='*' host/*.cpp examples/*.cpp app/*.cpp tests/*.cpp
+      - name: API documentation
+        run: doxygen Doxyfile
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Qt
+        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+        with:
+          version: '6.8.3'
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Check CLI usage
+        shell: pwsh
+        run: |
+          & ./build/Release/dingqi-identify.exe
+          if ($LASTEXITCODE -ne 2) { exit 1 }
