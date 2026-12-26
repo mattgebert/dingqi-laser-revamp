@@ -1,10 +1,10 @@
 # Dingqi laser GRBL host
 
-A C++17 Linux and Windows serial host library for a Nano running **GRBL 1.1**,
-intended for a Rock 4 or other computer. It sends one G-code or GRBL command at a
-time and waits for its response; it can also flash an explicitly supplied
-firmware image. It does not generate G-code, provide a UI, or implement a job
-queue. It uses Qt 6 Core and SerialPort.
+A C++17 Linux and Windows application/library for a Nano running **GRBL 1.1**,
+intended for a Rock 4 or other computer. The Qt image application imports and
+processes raster images and exports dot-raster G-code. The host library sends
+one G-code or GRBL command at a time and can flash an explicitly supplied
+firmware image. Qt 6 provides image, UI, and serial functionality.
 The Nano runs upstream GRBL; no
 board-specific firmware or verified pin map is supplied here.
 
@@ -95,9 +95,52 @@ for the port before calling it. It reports AVRDUDE output and nonzero exit
 status; timeouts and process errors throw. A successful flash is not proof of
 correct board wiring or a safe GRBL configuration.
 
+## Convert an image to G-code
+
+Build and run the Qt application:
+
+```sh
+cmake --build build
+./build/dingqi-image
+```
+
+On Windows, launch `build\Release\dingqi-image.exe`. Open a PNG, JPEG, BMP,
+TIFF, WebP, or another format supported by the installed Qt image plugins.
+The app limits input images to 20 million pixels, scales them to the selected
+maximum raster width, converts to grayscale, then applies brightness, contrast,
+gamma, and optional ordered or Floyd–Steinberg dithering. Processing and
+G-code generation are deterministic and available separately through
+`<dingqi/raster.hpp>`.
+
+The output is a **dot-raster job**: black pixels map to the selected `S` power,
+white pixels are skipped, and each engraved pixel uses an explicit
+`G0` positioning move, `M3`, and `G4` dwell followed by `M5`. Exposure is
+specified in milliseconds per engraved pixel (converted to seconds for GRBL
+dwell); it is not calibrated optical energy. Pixel pitch determines spacing,
+and width/height in millimeters are shown in the preview summary. The app
+limits generated rasters to 50,000 pixels to keep jobs and memory bounded.
+Dithering trades grayscale tones for a 1-bit pattern; compare the preview
+before export.
+
+Maximum laser power defaults to **0**; this safely generates no active laser
+pixels until deliberately configured. GRBL power depends on the controller's
+`$30` setting and the actual firmware/board laser input. Match the power range
+only after verifying the exact machine configuration. There is no direct
+machine connection, homing, motion, or G-code streaming in this app: export
+the file, inspect it, and if using Candle or another sender, ensure only that
+sender owns the serial port.
+
+**Keep the laser physically disconnected while evaluating images and G-code.**
+Verify image dimensions, pixel pitch, machine travel, `$30`, laser polarity,
+and dwell behavior with the board and firmware before any powered engraving.
+The preview visualizes generated raster power, not physical travel, acceleration,
+limits, or delivered laser energy. Dot-raster G-code can take a long time and
+should be previewed in the intended sender before running. Software checks are
+not safety interlocks.
+
 ## Build and test
 
-Requires Linux or Windows, CMake 3.16+, Qt 6.4+ (Core and SerialPort), and a
+Requires Linux or Windows, CMake 3.16+, Qt 6.4+ (Core, Gui, Widgets and SerialPort), and a
 C++17 compiler. On Ubuntu install `qt6-base-dev` and `qt6-serialport-dev`.
 On Windows install a Qt 6 build matching your compiler and set
 `CMAKE_PREFIX_PATH` to its installation directory if CMake cannot find it.
@@ -109,8 +152,10 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The serial tests use a Linux pseudo-terminal, not a physical engraver. The
-flashing tests use a mock AVRDUDE process on Linux and Windows. Windows builds
+The image tests verify grayscale filters, dithering, output dimensions, bounded
+jobs, and G-code power/exposure. The serial tests use a Linux pseudo-terminal,
+not a physical engraver. The flashing tests use a mock AVRDUDE process on Linux
+and Windows. Windows builds
 are checked in CI, but do not yet have a virtual COM-port test. To
 identify a connected controller with the laser disconnected:
 
@@ -132,7 +177,7 @@ machine. Never run multiple programs against the same serial device.
 
 Link the CMake target `dingqi_grbl` and include `<dingqi/grbl.hpp>`. An installed
 target export is also provided as `dingqi::dingqi_grbl` in
-`lib/cmake/dingqi/dingqiTargets.cmake`; consumers must find Qt6 Core and
+`lib/cmake/dingqi/dingqiTargets.cmake`; consumers must find Qt6 Core, Gui, and
 SerialPort before including that export. See `examples/identify.cpp` for a
 complete example. The key sequence is:
 
@@ -165,6 +210,8 @@ session in the same Qt-managed thread.
 
 - `include/dingqi/` and `host/`: documented public API and cross-platform host code.
 - `examples/`: minimal host application.
+- `app/`: image conversion, filter controls, raster preview and G-code export UI.
+- `host/raster.cpp`: grayscale preprocessing and bounded dot-raster generator.
 - `tests/`: simulated serial protocol tests.
 - `config/`: unverified Nano pin-mapping record; does not configure firmware.
 - Nano: build and configure upstream GRBL separately after hardware verification.

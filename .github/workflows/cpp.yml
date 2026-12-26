@@ -15,7 +15,7 @@ jobs:
       - name: Install analysis tools
         run: sudo apt-get update && sudo apt-get install -y clang-format-18 clang-tidy-18 doxygen qt6-base-dev qt6-serialport-dev
       - name: Check formatting
-        run: clang-format-18 --dry-run --Werror include/dingqi/*.hpp host/*.cpp examples/*.cpp tests/*.cpp
+        run: clang-format-18 --dry-run --Werror include/dingqi/*.hpp host/*.cpp examples/*.cpp app/*.hpp app/*.cpp tests/*.cpp
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
       - name: Build
@@ -23,7 +23,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
       - name: Static analysis
-        run: clang-tidy-18 -p build --warnings-as-errors='*' host/*.cpp examples/*.cpp tests/*.cpp
+        run: clang-tidy-18 -p build --warnings-as-errors='*' host/*.cpp examples/*.cpp app/*.cpp tests/*.cpp
       - name: API documentation
         run: doxygen Doxyfile
 
