@@ -1,0 +1,30 @@
+{
+  "description": "Unverified Dingqi Nano board wiring; null means unknown.",
+  "mcu": "ATmega328P",
+  "board_verified": false,
+  "pins": {
+    "x": {
+      "step": null,
+      "direction": null,
+      "enable": null
+    },
+    "y1": {
+      "step": null,
+      "direction": null,
+      "enable": null
+    },
+    "laser": {
+      "pwm": null,
+      "enable": null,
+      "direction": null
+    }
+  },
+  "reference_only_not_board_wiring": {
+    "source": "https://github.com/gnea/grbl/blob/v1.1h.20190825/grbl/cpu_map.h",
+    "firmware": "upstream GRBL 1.1h default ATmega328P build, VARIABLE_SPINDLE",
+    "x": {"step": "D2", "direction": "D5", "stepper_disable": "D8"},
+    "y": {"step": "D3", "direction": "D6", "stepper_disable": "D8"},
+    "laser": {"pwm": "D11", "separate_enable": null}
+  },
+  "notes": "Record measured Nano pin names only after verifying the board and matching GRBL build. This file does not configure firmware."
+}
