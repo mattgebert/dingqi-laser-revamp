@@ -47,3 +47,4 @@ jobs:
         run: |
           & ./build/Release/dingqi-identify.exe
           if ($LASTEXITCODE -ne 2) { exit 1 }
+          exit 0
